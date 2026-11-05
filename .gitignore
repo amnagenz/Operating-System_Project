@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Runtime output (each member has their own logs)
+logs/*
+!logs/.gitkeep
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

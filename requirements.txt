@@ -1,0 +1,3 @@
+# The project itself uses ONLY the Python standard library - nothing to install.
+# psutil is optional: use it only to cross-check the numbers we read from /proc.
+# psutil
