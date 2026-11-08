@@ -160,3 +160,15 @@ def inode_usage(path="/"):
     used = total - st.f_ffree
     percent = 100.0 * used / total if total else 0.0
     return {"path": path, "total": total, "used": used, "free": free, "percent": percent}
+
+
+def read_log_filtered(levels=("WARNING", "ERROR"), lines=20):
+    """Last `lines` log lines whose level is in `levels`."""
+    wanted = tuple(f"[{lv}]" for lv in levels)
+    try:
+        with open(LOG_FILE) as f:
+            matches = [line.rstrip("\n") for line in f
+                       if any(w in line for w in wanted)]
+        return matches[-lines:]
+    except OSError:
+        return []
