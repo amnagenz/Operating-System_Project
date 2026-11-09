@@ -206,6 +206,26 @@ class TestProcessControl(unittest.TestCase):
         self.assertEqual(process_control.supervise(["true"], max_restarts=3, delay=0.05), 0)
 
 
+class TestRunWithTimeout(unittest.TestCase):
+    def test_program_that_finishes_in_time(self):
+        outcome, _ = process_control.run_with_timeout(["true"], seconds=5)
+        self.assertEqual(outcome, "finished")
+
+    def test_slow_program_is_terminated(self):
+        start = time.time()
+        outcome, detail = process_control.run_with_timeout(["sleep", "30"], seconds=1, grace=2)
+        self.assertEqual(outcome, "terminated")
+        self.assertIn("SIGTERM", detail)
+        self.assertLess(time.time() - start, 5)
+
+    def test_program_that_ignores_sigterm_is_killed(self):
+        stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
+        outcome, detail = process_control.run_with_timeout(
+            ["python3", "-c", stubborn], seconds=1, grace=0.5)
+        self.assertEqual(outcome, "killed")
+        self.assertIn("SIGKILL", detail)
+
+
 class TestLimitsAlerts(unittest.TestCase):
     def test_threshold_check_returns_alerts_for_tiny_limits(self):
         alerts = limits_alerts.check_thresholds({"memory": 0.0, "disk": 0.0}, interval=0.1)
