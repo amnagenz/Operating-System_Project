@@ -209,3 +209,76 @@ def supervise(cmd, max_restarts=3, delay=1.0, on_event=None):
         _stop_child(pid)
         emit("stopped by the user")
     return restarts
+
+
+# --------------------------------------------------------- time limit ----
+def _signal_group(pid, sig):
+    """Send a signal to the whole process group of a program we started.
+    start_process() gave the child its own session with os.setsid(), so its
+    process group id equals its PID - this also reaches any helper programs
+    it started."""
+    try:
+        os.killpg(pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def _wait_until(pid, seconds):
+    """Wait up to `seconds` for the child to finish (does not block).
+    Returns the wait() status if it finished, or None if it is still running."""
+    end = time.time() + seconds
+    while True:
+        done, status = os.waitpid(pid, os.WNOHANG)   # WNOHANG = do not block
+        if done == pid:
+            return status
+        if time.time() >= end:
+            return None
+        time.sleep(0.1)
+
+
+def run_with_timeout(cmd, seconds, grace=2.0, on_event=None):
+    """Run a program, and stop it if it is still running after `seconds`.
+
+    Step 1: start it (fork + exec).
+    Step 2: wait up to `seconds`; if it finishes by itself we are done.
+    Step 3: time is up -> SIGTERM, the polite request to finish.
+    Step 4: wait `grace` more seconds; if it is still alive -> SIGKILL,
+            which the program cannot ignore.
+
+    Returns (outcome, detail). outcome is 'finished', 'terminated', 'killed'
+    or 'cancelled' (the user pressed Ctrl+C)."""
+    emit = on_event or (lambda text: None)
+    pid = start_process(cmd)
+    emit(f"started {' '.join(cmd)} as PID {pid}, time limit {seconds} s")
+    try:
+        status = _wait_until(pid, seconds)
+        if status is not None:
+            CHILDREN.pop(pid, None)
+            emit(f"finished by itself: {describe_exit(status)}")
+            return "finished", describe_exit(status)
+
+        emit(f"time limit reached - sending SIGTERM to PID {pid}")
+        disk_network.log_event("WARNING", f"PID {pid} reached its {seconds} s limit; SIGTERM")
+        _signal_group(pid, signal.SIGTERM)
+        status = _wait_until(pid, grace)
+        if status is not None:
+            CHILDREN.pop(pid, None)
+            emit(f"stopped after SIGTERM: {describe_exit(status)}")
+            return "terminated", describe_exit(status)
+
+        emit(f"PID {pid} ignored SIGTERM for {grace} s - sending SIGKILL")
+        disk_network.log_event("WARNING", f"PID {pid} ignored SIGTERM; SIGKILL")
+        _signal_group(pid, signal.SIGKILL)
+        _, status = os.waitpid(pid, 0)
+        CHILDREN.pop(pid, None)
+        emit(f"stopped after SIGKILL: {describe_exit(status)}")
+        return "killed", describe_exit(status)
+    except KeyboardInterrupt:
+        _signal_group(pid, signal.SIGTERM)
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        CHILDREN.pop(pid, None)
+        emit("cancelled by the user")
+        return "cancelled", "Ctrl+C"

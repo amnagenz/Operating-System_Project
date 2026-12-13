@@ -206,6 +206,22 @@ def screen_supervise():
     print(f"\nFinished after {total} restart(s).")
 
 
+def screen_timeout():
+    title("Run a program with a time limit")
+    text = ask("Command to run (example: sleep 300): ")
+    if not text:
+        return
+    seconds = ask_int("Time limit in seconds (default 5): ", 1, 86400, 5)
+    print("Press Ctrl+C to cancel.\n")
+    try:
+        outcome, detail = process_control.run_with_timeout(
+            shlex.split(text), seconds, on_event=lambda m: print("  >", m))
+    except (ValueError, FileNotFoundError, OSError) as e:
+        print(f"Could not start it: {e}")
+        return
+    print(f"\nResult: {outcome} ({detail})")
+
+
 # ----------------------------------------------------------------- resources
 def screen_dashboard():
     title("Live CPU & memory dashboard (Ctrl+C to stop)")
@@ -407,6 +423,7 @@ MENU = [
         ("5", "Pause / resume / terminate / kill a process", screen_signal),
         ("6", "Change priority (nice)", screen_priority),
         ("7", "Run a program with auto-restart", screen_supervise),
+        ("16", "Run a program with a time limit", screen_timeout),
     ]),
     ("RESOURCES", [
         ("8", "Live CPU & memory dashboard", screen_dashboard),
